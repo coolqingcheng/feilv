@@ -168,6 +168,7 @@ public partial class App : Application
                 _ = ShowProfileReminderAsync();
                 if (Program.UpdateReadyPath is not null)
                     updateNotification.Show(Localizer.Text("更新成功"), Localizer.Text("飞驴已更新并重新启动。"), () => { });
+                _ = Task.Run(() => UpdateCache.RemoveCompletedPackagesAsync(Program.Options.DataDirectory, Program.UpdateReadyPath));
                 _ = model.Updates.RunBackgroundAsync();
             }
         }

@@ -21,7 +21,7 @@ public sealed class GitHubUpdateService : IAppUpdateService
 
     public GitHubUpdateService(string dataDirectory, HttpClient? http = null, string? runtime = null)
     {
-        _updatesDirectory = Path.Combine(Path.GetFullPath(dataDirectory), "Data", "Updates");
+        _updatesDirectory = UpdateCache.GetDirectory(dataDirectory);
         _runtime = runtime ?? AppReleases.Runtime;
         _http = http ?? new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
         _http.Timeout = Timeout.InfiniteTimeSpan;
@@ -82,7 +82,8 @@ public sealed class GitHubUpdateService : IAppUpdateService
                 await using var stream = File.OpenRead(cached);
                 var ready = await JsonSerializer.DeserializeAsync(stream, UpdateJsonContext.Default.PreparedAppUpdate, cancellationToken).ConfigureAwait(false);
                 if (ready is not null && AppReleases.SamePackage(ready.Release, release) && Path.GetDirectoryName(ready.PayloadDirectory) is { } parent
-                    && Path.GetDirectoryName(parent) == _updatesDirectory)
+                    && Path.GetDirectoryName(parent) == _updatesDirectory
+                    && !await UpdateCache.IsCompletedAsync(_updatesDirectory, parent, cancellationToken).ConfigureAwait(false))
                 {
                     await UpdatePackage.ValidateAsync(ready, cancellationToken).ConfigureAwait(false);
                     if (AppReleases.IsDiskImage(ready.Release)) await MacBundleUpdate.ValidateAsync(ready, cancellationToken).ConfigureAwait(false);

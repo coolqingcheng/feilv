@@ -128,7 +128,7 @@ public static class UpdateInstaller
                 while (!File.Exists(ready) && !child.HasExited && clock.Elapsed < TimeSpan.FromSeconds(30)) await Task.Delay(150).ConfigureAwait(false);
                 if (!File.Exists(ready) && child.HasExited) throw new IOException("新版启动失败，已恢复原程序。");
                 await timing.RecordAsync(File.Exists(ready) ? "application-ready" : "application-readiness-timeout").ConfigureAwait(false);
-                await File.WriteAllTextAsync(Path.Combine(directory, "result.txt"), File.Exists(ready) ? "更新成功" : "新版已启动，保留备份等待确认").ConfigureAwait(false);
+                await File.WriteAllTextAsync(Path.Combine(directory, "result.txt"), File.Exists(ready) ? UpdateCache.Installed : UpdateCache.AwaitingReadiness).ConfigureAwait(false);
                 if (File.Exists(ready) && macSwap is not null)
                     try { Directory.Delete(macSwap.Backup, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             }

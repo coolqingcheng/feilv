@@ -14,7 +14,7 @@ internal static partial class Program
             .SequenceEqual(new[] { "--data-dir", "有空格的目录", "--port", "45832" }), "a later update preserves user arguments while removing the previous update readiness marker");
         var root = Path.Combine(TestRoot, "helper transaction 有空格"); Directory.CreateDirectory(root);
         var fixture = Path.Combine(AppContext.BaseDirectory, "UpdateFixture");
-        var staging = Path.Combine(root, "Data", "Updates", "fixture");
+        var staging = Path.Combine(root, "Data", "Updates", Guid.NewGuid().ToString("N"));
         var payload = Path.Combine(staging, "payload"); Directory.CreateDirectory(payload);
         var files = new List<PackageFile>();
         foreach (var path in Directory.EnumerateFiles(fixture))
@@ -46,6 +46,23 @@ internal static partial class Program
         using var helper = Process.Start(helperInfo)!;
         await WaitForFileAsync(Path.Combine(staging, "helper-ready"));
         Check(!File.Exists(Path.Combine(root, "new-library.txt")) && !parent.HasExited, "the real updater helper acknowledges readiness and waits for the original process without modifying its files");
+
+        var updates = Path.GetDirectoryName(staging)!;
+        var previousStage = Path.Combine(updates, Guid.NewGuid().ToString("N"));
+        var failedStage = Path.Combine(updates, Guid.NewGuid().ToString("N"));
+        var pendingStage = Path.Combine(updates, Guid.NewGuid().ToString("N"));
+        foreach (var directory in new[] { previousStage, failedStage, pendingStage })
+        {
+            Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(Path.Combine(directory, "package.download"), "cached image");
+        }
+        await File.WriteAllTextAsync(Path.Combine(previousStage, "result.txt"), "更新成功");
+        await File.WriteAllTextAsync(Path.Combine(failedStage, "result.txt"), "更新失败：测试安装失败");
+        await File.WriteAllTextAsync(Path.Combine(pendingStage, "result.txt"), "新版已启动，保留备份等待确认");
+        var manualPackage = Path.Combine(root, "manual-setup.exe");
+        await File.WriteAllTextAsync(manualPackage, "manual download");
+
+        var cleanup = UpdateCache.RemoveCompletedPackagesAsync(root, Path.Combine(staging, "app-ready"));
         await File.WriteAllTextAsync(Path.Combine(staging, "apply-approved"), "approved");
         await File.WriteAllTextAsync(parentStop, "stop");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -56,6 +73,14 @@ internal static partial class Program
         var timing = await File.ReadAllTextAsync(Path.Combine(staging, "update-timing.log"));
         Check(timing.Contains("parent-exited", StringComparison.Ordinal) && timing.Contains("files-installed-and-verified", StringComparison.Ordinal)
             && timing.Contains("application-ready", StringComparison.Ordinal), "update timing logs distinguish parent exit, installation and application readiness");
+
+        await cleanup;
+        Check(!Directory.Exists(payload) && !File.Exists(Path.Combine(previousStage, "package.download")),
+            "startup removes the completed update payload and old successful downloads");
+        Check(File.Exists(Path.Combine(failedStage, "package.download")) && File.Exists(Path.Combine(pendingStage, "package.download")),
+            "startup retains packages for failed installs and installs awaiting readiness");
+        Check(File.Exists(manualPackage) && File.Exists(target) && File.Exists(Path.Combine(staging, "backup", executable)),
+            "update package cleanup leaves manual downloads, the installed program and rollback files intact");
     }
 
     private static async Task WaitForFileAsync(string path)
